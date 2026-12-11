@@ -40,6 +40,7 @@ class FakeArchive:
         self.held = {}
         self.trouble = []
         self.asked = []
+        self.listed = 0
         self.base = None
 
     def capture(self, url, stamp, body=b"", status=200, location=None, kind="text/html"):
@@ -95,14 +96,35 @@ class Handler(BaseHTTPRequestHandler):
         self.answer(held.status, held.body, {"Content-Type": held.kind})
 
     def listing(self):
+        #one address's captures, or with matchType=prefix every address under it, between from and to,
+        #limit rows at a time with the key to carry on from after an empty row, as the real one pages
         query = parse_qs(urlsplit(self.path).query)
         url = query["url"][0]
-        rows = [["timestamp", "original", "statuscode"]]
-        for one in self.archive.held.get(key(url)) or []:
+        filters = query.get("filter", [])
+        if query.get("matchType") == ["prefix"]:
+            held = [one for where, captures in sorted(self.archive.held.items())
+                    if where.startswith(key(url)) for one in captures]
+        else:
+            held = self.archive.held.get(key(url)) or []
+        found = []
+        for one in held:
             status = "302" if one.location else str(one.status)
-            if "statuscode:200" in query.get("filter", []) and status != "200":
+            mimetype = one.kind.split(";")[0]
+            if "statuscode:200" in filters and status != "200":
                 continue
-            rows.append([one.stamp, one.url, status])
+            if any(f.startswith("mimetype:") and f != "mimetype:" + mimetype for f in filters):
+                continue
+            if "from" in query and moment(one.stamp) < moment(query["from"][0]):
+                continue
+            if "to" in query and moment(one.stamp) > moment(query["to"][0]):
+                continue
+            found.append([one.stamp, one.url, status, mimetype])
+        self.archive.listed += 1
+        start = int(query.get("resumeKey", ["0"])[0])
+        limit = int(query.get("limit", [len(found) or 1])[0])
+        rows = [["timestamp", "original", "statuscode", "mimetype"]] + found[start:start + limit]
+        if "showResumeKey" in query and start + limit < len(found):
+            rows += [[], [str(start + limit)]]
         self.answer(200, json.dumps(rows if len(rows) > 1 else []).encode(), {"Content-Type": "application/json"})
 
 

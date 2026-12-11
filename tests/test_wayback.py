@@ -147,6 +147,48 @@ def test_requests_wait_their_turn(archive, machine, clock):
     assert len(clock.slept) == 1 and 5 <= clock.slept[0] <= 6
 
 
+def test_a_redirect_counts_as_a_request_of_its_own(archive, machine, clock):
+    #asked for at the comic's moment, the page is a redirect away: two requests, so twice the wait
+    archive.capture(STRIP, "20160801000000", "here")
+    got = machine(wait=5)
+    got.page(STRIP)
+    got.page(STRIP)
+    assert len(clock.slept) == 1 and 10 <= clock.slept[0] <= 11
+    assert got.sent == 4 and "4 request(s) to archive.org" in got.pace()
+
+
+# listing a site's captures
+
+def test_a_listing_gives_each_page_its_capture_nearest_the_moment(archive, machine, monkeypatch):
+    monkeypatch.setattr(wayback, "LISTED_ROWS", 2)
+    for n in range(1, 6):
+        archive.capture("http://example.com/comic/{0}".format(n), "20160810000000", "x")
+    archive.capture("http://example.com/comic/3", "20160812010000", "nearer")
+    archive.capture("http://example.com/files/1.png", "20160812000000", b"png", kind="image/png")
+    archive.capture("http://example.com/comic/6", "20150101000000", "a year out")
+    found = machine().listing("http://www.example.com/comic/5/", days=7)
+    assert set(found) == {page_key("http://example.com/comic/{0}".format(n)) for n in range(1, 6)}
+    assert found[page_key("http://example.com/comic/3")] == ("20160812010000", "http://example.com/comic/3")
+    #six rows two at a time
+    assert archive.listed == 3
+
+
+def test_a_listed_page_is_asked_for_at_its_own_capture_with_no_redirect(archive, machine):
+    archive.capture("http://example.com:80/2014/03/04/03042014", "20160801000000", "here")
+    got = machine()
+    got.exact = got.listing(STRIP, days=30)
+    asked = len(archive.asked)
+    assert got.page(STRIP).body == b"here"
+    assert archive.asked[asked:] == ["/web/20160801000000id_/http://example.com:80/2014/03/04/03042014"]
+
+
+def test_a_listing_that_times_out_is_given_up_at_once(archive, machine, said, clock):
+    archive.busy(504, when=lambda path: path.startswith("/cdx/"))
+    assert machine().listing(STRIP, days=7) is None
+    assert any("asking page by page" in line for line in said)
+    assert clock.slept == []
+
+
 # the comic on a page
 
 def captured(body, url=STRIP):

@@ -132,6 +132,32 @@ def test_the_program_maps_and_reports(archive, tmp_path, capsys):
     assert "The map is complete: 3 page(s)" in capsys.readouterr().out
 
 
+def test_the_program_with_a_listing_maps_without_redirects(archive, tmp_path, capsys):
+    #captured a few days before the moment, so every page asked for at the moment would be a redirect
+    for n in range(1, 4):
+        archive.capture(url(n).rstrip("/"), "20160809000000", strip(n, 3))
+    code = run.main(["{0}/web/{1}/{2}".format(archive.base, NOW, url(3)), "--map", str(tmp_path / "map.json"),
+                     "--map-only", "--wait", "0", "--archive", archive.base, "--cdx"])
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "3 page(s) listed" in out and "The map is complete: 3 page(s)" in out
+    #one listing, then each page once at its own capture
+    assert "4 request(s) to archive.org" in out
+    assert json.load(open(str(tmp_path / "map.json.cdx")))["days"] == 7
+
+
+def test_a_kept_listing_is_used_again(archive, machine, tmp_path):
+    whole_comic(archive, last=3)
+    path = str(tmp_path / "map.json.cdx")
+    first = run.listed(machine(), path, url(3), NOW, 7)
+    again = run.listed(machine(), path, url(3), NOW, 7)
+    assert first == again and len(first) == 3
+    assert archive.listed == 1
+    #another number of days is another listing
+    run.listed(machine(), path, url(3), NOW, 30)
+    assert archive.listed == 2
+
+
 def test_the_program_wants_a_wayback_address(capsys):
     assert run.main([url(3), "--map", "x.json", "--map-only"]) == 1
     assert "is not a Wayback address" in capsys.readouterr().out

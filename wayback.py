@@ -7,7 +7,7 @@ import random
 import re
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urldefrag, urljoin, urlsplit
 
@@ -29,6 +29,8 @@ BACKOFF, LONGEST = 60, 15 * 60
 GIVE_UP = 4
 #seconds to connect, and to wait for an answer: a listing of a few hundred captures can take most of a minute
 TIMEOUT = (30, 120)
+#rows in each answer of a listing: a few hundred pages of a site per request
+LISTED_ROWS = 2000
 CAPTURE = re.compile(r"^/web/(\d{1,14})([a-z]{2}_)?/(.*)$", re.S)
 
 
@@ -136,6 +138,12 @@ class Wayback:
         self.say = say or (lambda line: print(line, flush=True))
         self.failures = 0
         self.next_at = None
+        #what archive.org has seen of this run, redirects and all, for saying how hard it was asked
+        self.sent = 0
+        self.busy = 0
+        self.began = None
+        #page_key -> (moment, address as captured) of each page's capture, from a listing (exact_from)
+        self.exact = {}
 
     def address(self, url, stamp=None, flag="id_"):
         #id_ is the page as the site served it - no toolbar, no rewritten links - and im_ a picture's own
@@ -146,11 +154,25 @@ class Wayback:
         #a few seconds between requests, and a little more by chance, so a long run does not knock at exactly
         #the same beat all night - the beat is what a rate limit is looking for
         now = self.clock()
+        if self.began is None:
+            self.began = now
         if self.next_at is not None and now < self.next_at:
             self.sleep(self.next_at - now)
 
-    def done_turn(self):
-        self.next_at = self.clock() + self.wait + random.uniform(0, self.wait / 5)
+    def done_turn(self, hops=1):
+        #the wait is for every request archive.org saw, and a page asked for at any moment but its capture's
+        #own is two: the redirect to the nearest capture, then the capture. counted as one, a run said to ask
+        #every 5s asks every 2.5s, which is the difference between under the limit and over it
+        self.sent += hops
+        self.next_at = self.clock() + self.wait * hops + random.uniform(0, self.wait / 5)
+
+    def pace(self):
+        #how hard this run asked, in a line
+        if not self.sent or self.began is None:
+            return "No requests were made to archive.org."
+        minutes = max(self.clock() - self.began, 1) / 60
+        return "{0} request(s) to archive.org in {1:.1f} min, {2:.1f} a minute; {3} busy answer(s).".format(
+            self.sent, minutes, self.sent / minutes, self.busy)
 
     def back_off(self, why, asked=None):
         #counted towards giving up whatever the reason, and waited out unless it is time to give up already
@@ -163,23 +185,26 @@ class Wayback:
         self.say("  archive.org is busy ({0}); waiting {1:.0f}s".format(why, wait))
         self.sleep(wait)
 
-    def get(self, url, params=None):
+    def get(self, url, params=None, busy=BUSY):
         #the answer to one request, after however many tries it takes; None for an address that redirects
-        #round and round, which is no capture at all. raises Blocked when archive.org will not answer
+        #round and round, which is no capture at all. raises Blocked when archive.org will not answer. busy is
+        #the answers waited out and asked again; any other is handed back
         while True:
             self.take_turn()
             try:
                 answer = self.session.get(url, params=params, timeout=TIMEOUT)
             except requests.TooManyRedirects:
-                self.done_turn()
+                self.done_turn(30)
                 self.failures = 0
                 return None
             except (requests.ConnectionError, requests.Timeout) as error:
                 self.done_turn()
+                self.busy += 1
                 self.back_off(type(error).__name__)
                 continue
-            self.done_turn()
-            if answer.status_code in BUSY:
+            self.done_turn(1 + len(answer.history))
+            if answer.status_code in busy:
+                self.busy += 1
                 self.back_off("HTTP {0}".format(answer.status_code), retry_after(answer))
                 continue
             self.failures = 0
@@ -189,8 +214,10 @@ class Wayback:
         #the page at url as captured nearest the moment, or None: never captured, or the capture nearest is
         #of somewhere else. the Wayback keeps a page that redirected - to the home page, to the parked
         #domain it became - as a redirect, and follows it, so a capture that lands elsewhere is no capture
-        #of this page, however much it looks like one
-        answer = self.get(self.address(url, stamp, "id_"))
+        #of this page, however much it looks like one. a page the listing found is asked for at its own
+        #capture, under the address it was captured as, which the Wayback answers without a redirect
+        listed = self.exact.get(page_key(url)) if stamp is None else None
+        answer = self.get(self.address(listed[1], listed[0], "id_") if listed else self.address(url, stamp, "id_"))
         if answer is None or answer.status_code != 200:
             return None
         landed = split_capture(answer.url)
@@ -233,6 +260,52 @@ class Wayback:
             found.append((row[0], row[1]))
         moment = stamp_time(near or self.stamp)
         return sorted(found, key=lambda one: abs((stamp_time(one[0]) - moment).total_seconds()))
+
+    def listing(self, url, days):
+        #every page of url's site captured within days either side of the moment, as {page_key: (moment,
+        #address as captured)}, the capture nearest the moment for each: a few requests for the whole site,
+        #where asking page by page costs a redirect for every page. pages only (text/html), in pages of rows
+        #so no one answer is big enough to time out. None when the listing cannot be had - a listing of a
+        #whole site is the request archive.org most often gives up on - and the run asks page by page instead
+        moment = stamp_time(self.stamp)
+        host = site_of(url)
+        params = {"url": host + "/", "matchType": "prefix", "output": "json",
+                  "fl": "timestamp,original,statuscode,mimetype",
+                  "filter": ["statuscode:200", "mimetype:text/html"],
+                  "from": (moment - timedelta(days=days)).strftime("%Y%m%d%H%M%S"),
+                  "to": (moment + timedelta(days=days)).strftime("%Y%m%d%H%M%S"),
+                  "limit": LISTED_ROWS, "showResumeKey": "true"}
+        found = {}
+        while True:
+            #a gateway that gave up is the listing's answer, not something to wait out four times
+            answer = self.get(self.base + "/cdx/search/cdx", params=params, busy=(429, 503))
+            if answer is None or answer.status_code != 200:
+                self.say("  the listing of {0}'s captures failed ({1}); asking page by page instead".format(
+                    host, "HTTP {0}".format(answer.status_code) if answer is not None else "redirects"))
+                return None
+            try:
+                rows = answer.json() if answer.content.strip() else []
+            except ValueError:
+                self.say("  the listing of {0}'s captures came back unreadable; asking page by page instead".format(
+                    host))
+                return None
+            resume = None
+            for at, row in enumerate(rows[1:], 1):
+                if not row:
+                    #an empty row, then the key to carry on from
+                    nxt = rows[at + 1] if at + 1 < len(rows) else None
+                    resume = nxt[0] if nxt else None
+                    break
+                if len(row) < 3 or row[2] != "200":
+                    continue
+                key = page_key(row[1])
+                held = found.get(key)
+                if held is None or abs((stamp_time(row[0]) - moment).total_seconds()) < \
+                        abs((stamp_time(held[0]) - moment).total_seconds()):
+                    found[key] = (row[0], row[1])
+            if not resume:
+                return found
+            params["resumeKey"] = resume
 
 
 def retry_after(answer):

@@ -4,6 +4,7 @@
 #the map is kept between runs, so a run stopped at its deadline carries on where it was the next time.
 #exits 0 done, 1 bad arguments, 2 failed or shut out by archive.org for now, 130 stopped
 import argparse
+import json
 import os
 import signal
 import sys
@@ -25,7 +26,11 @@ def parse(argv):
     parser.add_argument("--output", help="the folder to write pages into; the map goes in the folder above it")
     parser.add_argument("--map", dest="map_path", help="where the map is kept, if not beside the comic")
     parser.add_argument("--map-only", action="store_true", help="make the map and say what it holds, nothing more")
-    parser.add_argument("--wait", type=float, default=5.0, help="seconds between requests (5)")
+    parser.add_argument("--wait", type=float, default=5.0,
+                        help="seconds between requests archive.org sees, a redirect counted as one (5)")
+    parser.add_argument("--cdx", type=float, nargs="?", const=7.0, metavar="DAYS",
+                        help="list the site's pages captured within DAYS (7) of the moment first, and ask for "
+                             "each at its own capture, with no redirect; kept beside the map for later runs")
     #the tests' own Wayback, on a port of the machine they run on
     parser.add_argument("--archive", default=wayback.ARCHIVE, help=argparse.SUPPRESS)
     for kind in ("image", "prev", "next", "first"):
@@ -61,6 +66,8 @@ def main(argv=None):
     try:
         the_map = Map.load(path, start, stamp)
         if the_map.end is None:
+            if args.cdx:
+                machine.exact = listed(machine, path + ".cdx", start, stamp, args.cdx)
             print("Mapping {0} as captured near {1}, a page at a time ...".format(start, stamp), flush=True)
             Mapper(machine, the_map, paths).run()
         print(report(the_map), flush=True)
@@ -72,6 +79,33 @@ def main(argv=None):
         print("archive.org is refusing requests for now ({0}); the next run carries on from where this one "
               "stopped.".format(error), flush=True)
         return 2
+    finally:
+        print(machine.pace(), flush=True)
+
+
+def listed(machine, path, start, stamp, days):
+    #the listing of the site's captures, from the file a run before this one kept when it is of the same
+    #address, moment and days; else listed now and kept. a listing that failed is not kept, so the next run
+    #tries again
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            kept = json.load(f)
+        if (kept.get("url"), kept.get("stamp"), kept.get("days")) == (start, stamp, days):
+            print("Using the listing of the site's captures kept in {0}: {1} page(s).".format(
+                path, len(kept["pages"])), flush=True)
+            return {key: tuple(row) for key, row in kept["pages"].items()}
+    except (OSError, ValueError, KeyError, AttributeError):
+        pass
+    print("Listing the site's pages captured within {0:g} day(s) of {1} ...".format(days, stamp), flush=True)
+    found = machine.listing(start, days)
+    if found is None:
+        return {}
+    print("  {0} page(s) listed.".format(len(found)), flush=True)
+    writing = path + ".writing"
+    with open(writing, "w", encoding="utf-8") as f:
+        json.dump({"url": start, "stamp": stamp, "days": days, "pages": found}, f, indent=1)
+    os.replace(writing, path)
+    return found
 
 
 if __name__ == "__main__":
