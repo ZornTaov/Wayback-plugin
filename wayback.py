@@ -3,6 +3,8 @@
 #request waits its turn and backs off when archive.org says it is busy, since it shuts out a client that asks
 #too fast for a good while after. and every one is pinned to the moment the comic was added with: a dead
 #comic's domain is often somebody else's by now, and "the latest capture" of a page would be their site
+import json
+import os
 import random
 import re
 import sys
@@ -370,6 +372,40 @@ FIRST = [
     '//a[contains(translate(text(),"FIRST","first"), "first")]',
     '//a[img[contains(translate(@src, "FIRST", "first"), "first")]]',
 ]
+
+
+#the kinds the library's element_paths.json keeps that this plugin looks for. a "previous" link is this
+#plugin's own - the updater only ever walks forwards - so it has no list there, only PREV
+SHIPPED = {"image": IMAGE, "next": NEXT, "first": FIRST}
+
+
+def merge_paths(shipped, saved):
+    #the library's file laid over the shipped list, as the updater lays it (elements.merge_paths): the file
+    #decides the order and which are turned off, and a shipped path it never mentions is still tried, after
+    seen, ordered = set(), []
+    for entry in saved or []:
+        xpath = (entry or {}).get("xpath") if isinstance(entry, dict) else None
+        if not xpath or xpath in seen:
+            continue
+        seen.add(xpath)
+        if entry.get("enabled", True):
+            ordered.append(xpath)
+    return ordered + [xpath for xpath in shipped if xpath not in seen]
+
+
+def library_paths(path):
+    #{kind: xpaths} from the library's element_paths.json, so a path saved there for some site's pictures or
+    #links works on its captures too; the shipped lists alone when there is no such file. a broken file is
+    #said and passed over, as the updater does, rather than stopping the comic
+    if not path or not os.path.exists(path):
+        return dict(SHIPPED)
+    try:
+        with open(path, "r", encoding="utf-8-sig") as f:
+            saved = json.load(f)
+        return {kind: merge_paths(shipped, saved.get(kind)) for kind, shipped in SHIPPED.items()}
+    except (OSError, ValueError, AttributeError, TypeError) as error:
+        print("WARNING: ignoring {0}: {1}".format(path, error), file=sys.stderr, flush=True)
+        return dict(SHIPPED)
 
 
 class Page:

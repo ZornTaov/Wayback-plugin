@@ -128,6 +128,14 @@ class Handler(BaseHTTPRequestHandler):
         self.answer(200, json.dumps(rows if len(rows) > 1 else []).encode(), {"Content-Type": "application/json"})
 
 
+@pytest.fixture(autouse=True)
+def no_library_elements(monkeypatch):
+    #run from inside a ZornCoMix checkout, plugin.py would find that checkout's own element_paths.json and
+    #every test would depend on what is in it. a test that wants a file says so
+    import plugin
+    monkeypatch.setattr(plugin, "library_elements", lambda: None)
+
+
 @pytest.fixture
 def archive():
     fake = FakeArchive()

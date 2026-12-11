@@ -44,6 +44,9 @@ def parse(argv):
                              "each at its own capture, with no redirect; kept beside the map for later runs")
     #the tests' own Wayback, on a port of the machine they run on
     parser.add_argument("--archive", default=wayback.ARCHIVE, help=argparse.SUPPRESS)
+    parser.add_argument("--elements", metavar="FILE",
+                        help="the library's element_paths.json: its picture, next and first paths are tried on "
+                             "each capture as the updater tries them on a live page")
     for kind in ("image", "prev", "next", "first"):
         parser.add_argument("--{0}-xpath".format(kind), dest=kind, action="append", metavar="XPATH",
                             help="where the {0} is on a page, in place of the shipped paths; "
@@ -72,7 +75,9 @@ def main(argv=None):
     stamp, start = landed
     path = args.map_path or map_path(args.output)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    paths = {kind: getattr(args, kind) for kind in ("image", "prev", "next", "first") if getattr(args, kind)}
+    #the library's own paths when it has a file of them, and a comic's own path for a kind over either
+    paths = wayback.library_paths(args.elements) if args.elements else {}
+    paths.update({kind: getattr(args, kind) for kind in ("image", "prev", "next", "first") if getattr(args, kind)})
     signal.signal(signal.SIGTERM, stopped)
     machine = wayback.Wayback(stamp, wait=args.wait, base=args.archive)
     try:

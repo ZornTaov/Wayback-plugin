@@ -164,6 +164,21 @@ def test_the_plugin_hands_its_settings_to_the_program(tmp_path):
                            "--accept-gaps", "--prev-xpath", '//a[@id="back"]']
 
 
+def test_the_library_s_element_paths_reach_the_program(archive, tmp_path, monkeypatch):
+    #a site whose strip no shipped path knows, which the library's file has a path for
+    path = tmp_path / "element_paths.json"
+    path.write_text(json.dumps({"image": [{"xpath": '//img[@class="strip"]'}]}), encoding="utf-8")
+    monkeypatch.setattr(plugin, "library_elements", lambda: str(path))
+    for n in range(1, 3):
+        archive.capture(url(n).rstrip("/"), NOW, strip(n, 2).replace('<div id="comic"><img', '<div><img class="strip"'))
+        archive.capture(picture(n), NOW, png(n), kind="image/png")
+    staging, comic = folders(tmp_path)
+    command = plugin.build_command({"url": wayback_address(archive, 2), "plugin": {}}, {}, staging)
+    assert command[-2:] == ["--elements", str(path)]
+    assert run.main(command[2:] + ["--wait", "0", "--archive", archive.base]) == 0
+    assert sorted(os.listdir(staging)) == ["00001_1.png", "00002_2.png"]
+
+
 def test_a_map_with_a_hole_is_fetched_only_once_accepted(archive, tmp_path, capsys):
     whole_comic(archive, skip=(3, 7), pictures=True)
     staging, comic = folders(tmp_path)

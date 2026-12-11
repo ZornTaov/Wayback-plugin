@@ -92,11 +92,17 @@ it blank unless page by page turns out too slow.
 
 ## Sites the shipped paths do not know
 
-The picture and the links are found the way the updater finds them on a live site. The paths cover the common
-comic themes (ComicPress, Comic Easel, ComicControl and others) and links whose text says Previous, Back, Next or
-First. For an odd site, give the comic's own XPaths in its settings: **Picture path** (ending on the `<img>`),
-**Previous link path**, **Next link path** and **First page link path**. Each replaces the shipped list for that
-comic.
+The picture and the links are found the way the updater finds them on a live site. The shipped paths cover the
+common comic themes (ComicPress, Comic Easel, ComicControl and others) and links whose text says Previous, Back,
+Next or First.
+
+The library's own `element_paths.json`, the paths edited on the updater's web page, is used too. Its picture,
+next and first paths are tried in the order it gives, any it has turned off are left out, and the shipped ones
+follow. A path saved there for a site while it was alive works on its captures as well. The file has no list for
+"previous" links, since the updater only walks forwards.
+
+For one odd comic, give its own XPaths in its settings: **Picture path** (ending on the `<img>`), **Previous link
+path**, **Next link path** and **First page link path**. Each replaces every other path of that kind for that comic.
 
 ## Developing
 

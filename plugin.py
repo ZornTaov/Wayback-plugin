@@ -22,11 +22,26 @@ def build_command(settings, state, staging):
         command += ["--cdx", str(given["cdx"])]
     if given.get("accept_gaps"):
         command.append("--accept-gaps")
+    elements = library_elements()
+    if elements:
+        command += ["--elements", elements]
     for kind in ("image", "prev", "next", "first"):
         xpath = (given.get(kind + "_xpath") or "").strip()
         if xpath:
             command += ["--{0}-xpath".format(kind), xpath]
     return command
+
+
+def library_elements():
+    #the library's element_paths.json, found by the updater's own rule (MIRROR_ELEMENTS, then the config
+    #folder), which this file can ask since it runs in the updater's process; None when there is none, or
+    #when this runs anywhere comiclib is not, as the plugin's tests do
+    try:
+        from comiclib.paths import element_paths_file
+    except ImportError:
+        return None
+    path = element_paths_file()
+    return path if os.path.isfile(path) else None
 
 
 def ended(settings, state, taken):

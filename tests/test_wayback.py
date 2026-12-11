@@ -1,4 +1,6 @@
 #the fetch layer: addresses, the guards on every capture, backing off, and the comic found on a page
+import json
+
 import pytest
 import requests
 
@@ -238,6 +240,28 @@ def test_a_page_that_says_nothing_and_is_not_utf8_is_read_as_windows_latin():
 def test_a_link_still_in_its_wayback_wrapping_is_unwrapped():
     body = strip_page(prev="https://web.archive.org/web/20160101000000/http://example.com/2014/02/25/02252014/")
     assert read_page(captured(body)).prev == "http://example.com/2014/02/25/02252014/"
+
+
+def test_the_library_s_paths_lead_and_the_shipped_ones_follow(tmp_path):
+    path = tmp_path / "element_paths.json"
+    path.write_text(json.dumps({
+        "image": [{"xpath": '//img[@class="strip"]'}, {"xpath": wayback.IMAGE[0], "enabled": False}],
+        "next": [{"xpath": '//a[@id="onward"]', "note": "a site of my own"}],
+        "gate": [{"xpath": '//button'}]}), encoding="utf-8")
+    found = wayback.library_paths(str(path))
+    assert found["image"] == ['//img[@class="strip"]'] + wayback.IMAGE[1:]
+    assert found["next"] == ['//a[@id="onward"]'] + wayback.NEXT
+    assert found["first"] == wayback.FIRST
+    #a previous link is the plugin's own, never the library's
+    assert "prev" not in found
+
+
+def test_a_broken_library_file_leaves_the_shipped_paths(tmp_path, capsys):
+    path = tmp_path / "element_paths.json"
+    path.write_text("{not json", encoding="utf-8")
+    assert wayback.library_paths(str(path)) == wayback.SHIPPED
+    assert "WARNING: ignoring" in capsys.readouterr().err
+    assert wayback.library_paths(str(tmp_path / "none.json")) == wayback.SHIPPED
 
 
 def test_paths_given_for_an_odd_site_replace_the_shipped_ones():
