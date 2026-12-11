@@ -274,6 +274,17 @@ PREV = [
     '//a[translate(normalize-space(.), "BACK«‹<  ", "back") = "back"]',
     '//a[normalize-space(.) = "«" or normalize-space(.) = "‹" or normalize-space(.) = "<"]',
 ]
+#the link to the page after, which only the walk forwards from the first page follows, to reach the pages
+#behind a hole in the walk back. the themes' own first again, for the same reason as PREV's
+NEXT = [
+    '//a[contains(@class, "cc-next")]',
+    '//a[contains(@class, "comic-nav-next")]',
+    '//a[contains(@class, "navi-next")]',
+    '//a[@rel="next"]',
+    '//a[starts-with(translate(normalize-space(.), "NEXT»›>  ", "next"), "next")]',
+    '//a[img[starts-with(translate(@alt, "NEXT", "next"), "next")]]',
+    '//a[normalize-space(.) = "»" or normalize-space(.) = "›" or normalize-space(.) = ">"]',
+]
 FIRST = [
     '//*[@rel="first"]',
     '//*[@class="comic-nav-base comic-nav-first"]',
@@ -287,12 +298,15 @@ FIRST = [
 
 
 class Page:
-    #what a captured page shows of the comic: its pictures, in the order the page lists them, and where its
-    #links back to the page before and to the first page lead, None for a link it does not have
-    def __init__(self, images, prev, first):
+    #what a captured page shows of the comic: its pictures, in the order the page lists them, where its
+    #links to the page before, the page after and the first page lead, None for a link it does not have,
+    #and its title
+    def __init__(self, images, prev, first, next=None, title=None):
         self.images = images
         self.prev = prev
         self.first = first
+        self.next = next
+        self.title = title
 
 
 def resolve(base, href):
@@ -367,14 +381,18 @@ def parsed(capture):
     return None
 
 
-def read_page(capture, image=None, prev=None, first=None):
-    #the comic on a captured page, or None for a page with no comic on it: an error page, a parked domain, a
-    #theme the paths do not know. that is a missing capture of this page, never the end of the comic.
-    #each of image, prev and first is a list of paths that replaces the shipped one, for an odd site
+def read_page(capture, image=None, prev=None, first=None, next=None):
+    #the comic on a captured page, or None for a page with nothing of the comic on it - an error page, a
+    #parked domain - which is a missing capture of this page, never the end of the comic. a page with its
+    #links but no picture the paths know - a strip drawn some other way, a capture whose picture was cut -
+    #is still a page of the comic, with no images: the walk goes on past it, and it becomes a stand-in.
+    #each of image, prev, first and next is a list of paths that replaces the shipped one, for an odd site
     doc = parsed(capture)
     if doc is None:
         return None
     images = images_on(doc, capture.url, image or IMAGE)
-    if not images:
+    back, onward = link_on(doc, capture.url, prev or PREV), link_on(doc, capture.url, next or NEXT)
+    if not (images or back or onward):
         return None
-    return Page(images, link_on(doc, capture.url, prev or PREV), link_on(doc, capture.url, first or FIRST))
+    title = " ".join((doc.findtext(".//title") or "").split()) or None
+    return Page(images, back, link_on(doc, capture.url, first or FIRST), onward, title)
