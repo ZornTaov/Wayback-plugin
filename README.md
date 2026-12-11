@@ -10,11 +10,11 @@ run carries on from where the last one stopped.
 
 ## Installing
 
-On the updater's web page, open **Plugins** and install from this repository's address. Or clone it into the
-updater's config folder under the name `wayback`:
+On the updater's web page, open **Plugins** and install from `https://github.com/ZornTaov/Wayback-plugin`. Or
+clone it into the updater's config folder under the name `wayback`:
 
 ```sh
-git clone https://github.com/ZornTaov/<this repo>.git config/plugins/wayback
+git clone https://github.com/ZornTaov/Wayback-plugin.git config/plugins/wayback
 ```
 
 The first run installs `lxml` into the plugin's own `.venv`. Nothing has to be installed in the container, and
