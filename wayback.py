@@ -228,17 +228,19 @@ class Wayback:
         return Capture(url, landed[0], answer.content, charset_of(answer))
 
     def image(self, src, stamp=None):
-        #(the picture's bytes exactly as they were served, the moment of the capture), or None. a capture
-        #that is a web page - an error page, the parked domain - is no picture, whatever its address says
+        #(the picture's bytes exactly as they were served, the moment of the capture, the type it was served
+        #as), or None. a capture that is a web page - an error page, the parked domain - is no picture,
+        #whatever its address says
         answer = self.get(self.address(src, stamp, "im_"))
         if answer is None or answer.status_code != 200 or not answer.content:
             return None
         landed = split_capture(answer.url)
         if not landed or not same_page(landed[1], src):
             return None
-        if (answer.headers.get("Content-Type") or "").lower().startswith(("text/", "application/xhtml")):
+        kind = (answer.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if kind.startswith(("text/", "application/xhtml")):
             return None
-        return answer.content, landed[0]
+        return answer.content, landed[0], kind
 
     def captures(self, url, near=None):
         #every good capture of one address, as (moment, address as captured), nearest the moment first.

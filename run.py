@@ -1,8 +1,10 @@
 #the Wayback plugin's program: a dead comic, from the Internet Archive's captures of it. given the Wayback
 #address of the comic's newest page - with the moment of the capture in it, which every request is pinned
-#to - it first maps the comic, walking back one page at a time (mapper.py), into a file beside the comic.
-#the map is kept between runs, so a run stopped at its deadline carries on where it was the next time.
-#exits 0 done, 1 bad arguments, 2 failed or shut out by archive.org for now, 130 stopped
+#to - it first maps the comic, walking back one page at a time (mapper.py), into a file kept with the comic,
+#then fetches the pictures oldest first into the folder the updater hands it (fetcher.py). the map is kept
+#between runs, so a run stopped at its deadline carries on where it was the next time.
+#exits 0 done, 1 bad arguments, 2 failed, shut out by archive.org for now, or a map with a hole or a loop
+#waiting on the person, 130 stopped
 import argparse
 import json
 import os
@@ -10,9 +12,16 @@ import signal
 import sys
 
 import wayback
+from fetcher import Fetcher
 from mapper import Map, Mapper, report
 
-MAP_NAME = ".wayback-map.json"
+#in a dot folder of the comic's own: the updater counts every file beside the pages as one, and passes over
+#a folder whose name starts with a dot
+MAP_FOLDER, MAP_NAME = ".wayback", "map.json"
+
+
+def map_path(staging):
+    return os.path.join(os.path.dirname(os.path.abspath(staging)), MAP_FOLDER, MAP_NAME)
 
 
 def stopped(*_):
@@ -26,6 +35,8 @@ def parse(argv):
     parser.add_argument("--output", help="the folder to write pages into; the map goes in the folder above it")
     parser.add_argument("--map", dest="map_path", help="where the map is kept, if not beside the comic")
     parser.add_argument("--map-only", action="store_true", help="make the map and say what it holds, nothing more")
+    parser.add_argument("--accept-gaps", action="store_true",
+                        help="fetch a map that ended in a hole nothing crosses, the pages either side of it joined")
     parser.add_argument("--wait", type=float, default=5.0,
                         help="seconds between requests archive.org sees, a redirect counted as one (5)")
     parser.add_argument("--cdx", type=float, nargs="?", const=7.0, metavar="DAYS",
@@ -59,7 +70,8 @@ def main(argv=None):
               "https://web.archive.org/web/<moment>/<page>.".format(args.url), flush=True)
         return 1
     stamp, start = landed
-    path = args.map_path or os.path.join(os.path.dirname(os.path.abspath(args.output)), MAP_NAME)
+    path = args.map_path or map_path(args.output)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     paths = {kind: getattr(args, kind) for kind in ("image", "prev", "next", "first") if getattr(args, kind)}
     signal.signal(signal.SIGTERM, stopped)
     machine = wayback.Wayback(stamp, wait=args.wait, base=args.archive)
@@ -71,6 +83,19 @@ def main(argv=None):
             print("Mapping {0} as captured near {1}, a page at a time ...".format(start, stamp), flush=True)
             Mapper(machine, the_map, paths).run()
         print(report(the_map), flush=True)
+        if args.map_only:
+            return 0
+        if the_map.end == "loop" or (the_map.end == "gap" and not args.accept_gaps):
+            print("Nothing is fetched until the map is settled. {0}".format(
+                "Give the comic's settings a page path for this site's links, or start it from another capture."
+                if the_map.end == "loop" else
+                "Find the pages in the hole and fill it later, or tick \"fetch even with gaps\" to go on "
+                "without them."), flush=True)
+            return 2
+        Fetcher(machine, the_map, args.output, os.path.dirname(os.path.abspath(args.output))).run()
+        #everything is in staging, whole, for the updater to take in: the comic is complete once it does
+        the_map.data["fetched"] = True
+        the_map.save()
         return 0
     except KeyboardInterrupt:
         print("Stopped; the map so far is kept, and the next run carries on from it.", flush=True)

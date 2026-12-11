@@ -68,7 +68,7 @@ def test_a_page_never_captured_is_none(archive, machine):
 def test_a_picture_comes_back_byte_for_byte(archive, machine):
     body = bytes(range(256)) * 4
     archive.capture("http://example.com/files/comics/2014-03-04.jpg", "20160917000000", body, kind="image/jpeg")
-    assert machine().image("http://example.com/files//comics/2014-03-04.jpg") == (body, "20160917000000")
+    assert machine().image("http://example.com/files//comics/2014-03-04.jpg") == (body, "20160917000000", "image/jpeg")
 
 
 def test_a_picture_address_that_serves_a_web_page_is_no_picture(archive, machine):

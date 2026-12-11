@@ -1,0 +1,27 @@
+{
+  "id": "wayback",
+  "name": "Wayback Machine",
+  "version": 1,
+  "about": "A comic whose site is gone, from the Internet Archive's captures of it: mapped page by page back from the newest, then fetched oldest first. Slow on purpose, to stay well inside archive.org's limits; a long comic takes several runs.",
+  "output": "pages",
+  "install": {"pip": ["lxml==6.2.1"]},
+  "fields": [
+    {"key": "url", "type": "url", "label": "Wayback address of the newest page",
+     "placeholder": "https://web.archive.org/web/20160807135807/http://example.com/2014/03/05/the-end/",
+     "help": "Open the comic's last page on web.archive.org, pick a capture from before the site went, and paste the address it shows. Every request is pinned to that moment, since a dead comic's domain is often someone else's by now."},
+    {"key": "wait", "type": "count", "label": "Seconds between requests", "default": 5,
+     "help": "Counted for every request archive.org sees, its redirects included. 5 keeps a run to about 12 a minute."},
+    {"key": "cdx", "type": "count", "label": "List the site's captures first (days)",
+     "help": "Blank asks page by page. A number lists the site's pages captured within that many days of the moment first, so each is fetched with no redirect."},
+    {"key": "accept_gaps", "type": "flag", "label": "Fetch even with a gap",
+     "help": "A map with a hole nothing links across is not fetched until this is ticked; the pages either side of it are then joined."},
+    {"key": "image_xpath", "type": "text", "label": "Picture path",
+     "help": "Only for a site the shipped paths do not know: an XPath ending on the comic's <img>."},
+    {"key": "prev_xpath", "type": "text", "label": "Previous link path",
+     "help": "Only for a site the shipped paths do not know: an XPath to the link to the page before."},
+    {"key": "next_xpath", "type": "text", "label": "Next link path",
+     "help": "Only for a site the shipped paths do not know: an XPath to the link to the page after."},
+    {"key": "first_xpath", "type": "text", "label": "First page link path",
+     "help": "Only for a site the shipped paths do not know: an XPath to the link to the first page."}
+  ]
+}
